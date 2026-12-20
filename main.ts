@@ -97,16 +97,22 @@ function causalOrders(state: BarsState): OrderInput[] {
     for (const [thr, wt] of TIERS) if (d <= thr && wt > w) w = wt;
     const held = state.positions.get(s);
     const heldQty = held ? held.qty : 0n;
+    const cur = heldQty > 0n ? Number(state.value(s, heldQty)) / eq : 0;
     if (heldQty > 0n) {
       const e = entry.get(s) ?? { bar: barIndex, price };
       const pnl = price / e.price - 1;
-      const cur = Number(state.value(s, heldQty)) / eq;
       if ((pnl >= TAKE_PROFIT && cur > coreNow + 0.02) || (barIndex - e.bar >= STOP_BARS && pnl < 0)) {
         w = coreNow;
       } else if (cur > w) {
         w = cur;
       }
-    } else if (w > coreNow) {
+    }
+    // Refresh the sleeve's entry record whenever this bar adds to the
+    // position (a fresh buy or a deeper tier on top of the core). Without
+    // this, a re-entry after a take-profit trim would keep the stale
+    // pre-trim entry price and bar, so the +6% take-profit and the 36-bar
+    // underwater stop would be measured from the wrong entry.
+    if (w > cur + BAND && w > coreNow) {
       entry.set(s, { bar: barIndex, price });
     }
     targets.set(s, Math.min(w, maxWeight));
